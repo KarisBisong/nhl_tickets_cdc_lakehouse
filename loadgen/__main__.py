@@ -1,25 +1,34 @@
-"""Entry point: python -m loadgen --rate 50 --duration 600 --seed 42"""
+"""Entry point: python -m loadgen --rate 50 --duration 600 --seed 42
 
-import argparse
-import random
+This is the start button. `python -m loadgen` runs this file.
+"""
+
+import argparse  # turns command-line options like --rate 50 into Python values
+import random  # dice rolls
 
 from loadgen.db import connect
 from loadgen.seed import seed
 
 
 def parse_args() -> argparse.Namespace:
+    """Read the options you typed after `python -m loadgen` and check they make sense."""
     parser = argparse.ArgumentParser(
         prog="loadgen",
         description="Generate a realistic ticket-marketplace workload against the OLTP Postgres.",
     )
+
+    # How busy the shop is: actions per second. type=float turns the text "50" into the number 50.0.
     parser.add_argument("--rate", type=float, default=10.0,
                         help="changes per second (default: 10)")
+    # How long the shop stays open, in seconds. None = until you press Ctrl+C.
     parser.add_argument("--duration", type=float, default=None,
                         help="seconds to run; omit to run until Ctrl+C")
+    # The "dice seed". Same seed = the dice roll the same numbers = the same run every time.
     parser.add_argument("--seed", type=int, default=None,
                         help="random seed, for a reproducible run")
     args = parser.parse_args()
 
+    # A rate of 0 makes no sense (and would divide by zero later), so stop with a clear message.
     if args.rate <= 0:
         parser.error("--rate must be greater than 0")
     return args
@@ -27,14 +36,21 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    rng = random.Random(args.seed)  # one generator for the whole run: same --seed, same workload
 
+    # Make ONE set of dice for the whole run, and pass it to everything that needs randomness.
+    # That's what makes --seed work: every random choice comes from these same dice.
+    rng = random.Random(args.seed)
+
+    # Open the notebook; "with" closes it again automatically when the block ends.
     with connect() as conn:
+        # Stock the shop (games, customers, seats). Returns how many rows it added per table.
         inserted = seed(conn, rng)
 
     print(f"rate={args.rate} duration={args.duration} seed={args.seed}")
     print("seeded: " + ", ".join(f"{table}={n}" for table, n in inserted.items()))
 
 
+# This line is true only when the file is run as a program (python -m loadgen),
+# not when another file imports it (like a test). So main() runs only when you mean it to.
 if __name__ == "__main__":
     main()
