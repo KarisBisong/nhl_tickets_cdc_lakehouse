@@ -1,0 +1,93 @@
+# Milestone 1: the CDC source and the event stream.
+# Postgres (logical replication) -> Debezium (Kafka Connect) -> Redpanda (Kafka API + Schema Registry)
+# Host ports avoid the other two NHL repos (5432, 5433, 3000, 3001, 8000, 8123).
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: tix_postgres
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4"]
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: tickets
+    ports:
+      - "5434:5432"
+    volumes:
+      - tix_postgres_data:/var/lib/postgresql/data
+      - ./sql/oltp_schema.sql:/docker-entrypoint-initdb.d/01_oltp_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d tickets"]
+      interval: 5s
+      retries: 10
+
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    container_name: tix_redpanda
+    command:
+      - redpanda
+      - start
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+      - --mode=dev-container
+      - --smp=1
+      - --default-log-level=info
+    ports:
+      - "19092:19092"   # Kafka API
+      - "18081:18081"   # Schema Registry
+    volumes:
+      - tix_redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      retries: 20
+
+  connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+    container_name: tix_connect
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: tix_connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+    ports:
+      - "8083:8083"     # Kafka Connect REST API
+
+  console:
+    image: redpandadata/console:v3.15.0
+    container_name: tix_console
+    depends_on:
+      redpanda: { condition: service_healthy }
+    entrypoint: /bin/sh
+    command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml && /app/console'
+    environment:
+      CONFIG_FILEPATH: /tmp/config.yml
+      CONSOLE_CONFIG_FILE: |
+        kafka:
+          brokers: ["redpanda:9092"]
+        schemaRegistry:
+          enabled: true
+          urls: ["http://redpanda:8081"]
+        kafkaConnect:
+          enabled: true
+          clusters:
+            - name: local
+              url: http://connect:8083
+    ports:
+      - "8080:8080"     # UI: topics, messages, schemas, connectors
+
+volumes:
+  tix_postgres_data:
+    name: tix_postgres_data
+  tix_redpanda_data:
+    name: tix_redpanda_data
