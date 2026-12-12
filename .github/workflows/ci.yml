@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+      - name: Compose file is valid
+        run: PG_USER=ci PG_PASSWORD=ci docker compose config -q
+      - name: Connector config is valid JSON
+        run: python -m json.tool connect/tickets-postgres-source.json > /dev/null
+
+  # Added as milestones land:
+  #   M1  pytest + integration test: compose up, register connector, assert CDC events arrive
+  #   M2  schema compatibility check against the registry (breaking change fails the PR)
+  #   M4  dbt build against a temporary Iceberg namespace
+  #   M5  terraform fmt -check, validate, plan
