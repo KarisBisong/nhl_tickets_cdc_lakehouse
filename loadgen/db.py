@@ -17,4 +17,8 @@ def connect() -> psycopg.Connection:
         user=os.environ["PG_USER"],
         password=os.environ["PG_PASSWORD"],
         options="-c search_path=tickets",
+        # Each action opens its own transaction with conn.transaction(). With autocommit off,
+        # any stray query would leave a transaction open and those blocks would become savepoints
+        # inside it: nothing would commit until the very end.
+        autocommit=True,
     )
