@@ -10,7 +10,7 @@ from collections import Counter
 import psycopg
 import pytest
 
-from loadgen import runner
+from loadgen import loop
 from loadgen.actions import ACTIONS
 
 
@@ -31,8 +31,8 @@ def disconnected(conn, rng):
 
 
 def run_with(monkeypatch, actions, rate=200, duration=0.5):
-    monkeypatch.setattr(runner, "ACTIONS", actions)
-    return runner.run(conn=None, rng=random.Random(1), rate=rate, duration=duration)
+    monkeypatch.setattr(loop, "ACTIONS", actions)
+    return loop.run(conn=None, rng=random.Random(1), rate=rate, duration=duration)
 
 
 def test_keeps_to_the_rate(monkeypatch):

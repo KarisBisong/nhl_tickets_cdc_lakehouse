@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 import psycopg
 
-from loadgen import fake
+from loadgen import fake_data
 
 PENDING_TIMEOUT_SECONDS = 30  # pending orders older than this are hard-deleted (tombstones downstream)
 
@@ -60,7 +60,7 @@ def _pick(conn: psycopg.Connection, rng: random.Random, table: str, key: str, wh
 
 def sign_up(conn: psycopg.Connection, rng: random.Random) -> bool:
     """A new person makes an account.  CDC: c on customers."""
-    full_name, email = fake.person(rng)
+    full_name, email = fake_data.person(rng)
     teams = [r[0] for r in conn.execute("select team_abbrev from teams order by team_abbrev")]
     favourite = rng.choice(teams) if rng.random() < 0.7 else None  # 70% have a favourite team
     with conn.transaction():
@@ -116,7 +116,7 @@ def erase_customer(conn: psycopg.Connection, rng: random.Random) -> bool:
             (customer_id,),
         )
         # Deleting the customer makes Postgres delete their orders and order_items too
-        # ("on delete cascade" in sql/oltp_schema.sql), like pulling a thread.
+        # ("on delete cascade" in sql/create_tables.sql), like pulling a thread.
         conn.execute("delete from customers where customer_id = %s", (customer_id,))
     return True
 
@@ -169,10 +169,10 @@ def list_seats(conn: psycopg.Connection, rng: random.Random) -> bool:
         game_id = _pick(conn, rng, "games", "game_id", "status = 'scheduled'")
         if game_id is None:
             return False
-        # *fake.seat(rng) fills in section, row, seat count and price
+        # *fake_data.seat(rng) fills in section, row, seat count and price
         conn.execute(
             "insert into listings (game_id, section, seat_row, seat_count, price_cents) values (%s, %s, %s, %s, %s)",
-            (game_id, *fake.seat(rng)),
+            (game_id, *fake_data.seat(rng)),
         )
     return True
 

@@ -30,13 +30,13 @@ This is what runs now (Milestone 1), following a single change: the price of a s
 
 | # | What happens | What is used | Where to look |
 |---|---|---|---|
-| 1 | Four containers start: the database, the event stream, the CDC connector and a web UI. On first start, Postgres creates the tables and the list of tables to capture (the *publication*). | Docker Compose, Postgres 17, Redpanda, Debezium on Kafka Connect, Redpanda Console | [compose.yaml](compose.yaml), [sql/oltp_schema.sql](sql/oltp_schema.sql) |
+| 1 | Four containers start: the database, the event stream, the CDC connector and a web UI. On first start, Postgres creates the tables and the list of tables to capture (the *publication*). | Docker Compose, Postgres 17, Redpanda, Debezium on Kafka Connect, Redpanda Console | [compose.yaml](compose.yaml), [sql/create_tables.sql](sql/create_tables.sql) |
 | 2 | The connector is registered. Debezium connects to Postgres, creates a *replication slot* (its bookmark in the database's log) and copies the existing rows once as a snapshot. | Kafka Connect REST API | [scripts/register_connector.sh](scripts/register_connector.sh), [connect/](connect/) |
 | 3 | The load generator adds games, customers and listings if any are missing. Then it makes changes at a set rate, choosing from 12 weighted actions such as placing an order, changing a price or deleting a customer. | Python, psycopg | [loadgen/](loadgen/) |
 | 4 | One action changes a seat's price with an ordinary SQL `UPDATE`. Postgres commits it and records it in its *write-ahead log* (WAL), as it does for every change. | Postgres logical replication | `change_price` in [loadgen/actions.py](loadgen/actions.py) |
 | 5 | Debezium reads the change from the WAL, without querying the tables, and turns it into an event with the row before and after. | Debezium, `pgoutput` | [connect/tickets-postgres-source.json](connect/tickets-postgres-source.json) |
 | 6 | The event is written to that table's topic, `tix.tickets.listings`. Its key is the row's primary key, so changes to the same row stay in order. | Redpanda (Kafka API) | Redpanda Console, http://localhost:8080 |
-| 7 | Every 5 seconds, Kafka Connect saves its position and Debezium confirms it to Postgres, which can then discard the log it no longer needs. The load generator reports the unconfirmed amount as *slot lag*. | `pg_replication_slots` | [loadgen/slot.py](loadgen/slot.py) |
+| 7 | Every 5 seconds, Kafka Connect saves its position and Debezium confirms it to Postgres, which can then discard the log it no longer needs. The load generator reports the unconfirmed amount as *slot lag*. | `pg_replication_slots` | [loadgen/debezium_lag.py](loadgen/debezium_lag.py) |
 
 The event from step 6, shortened:
 
@@ -81,7 +81,7 @@ These are the bar the pipeline is built to meet. Measured results will replace t
 
 ## Source data model
 
-A ticket marketplace for NHL games (schema in [sql/oltp_schema.sql](sql/oltp_schema.sql)):
+A ticket marketplace for NHL games (schema in [sql/create_tables.sql](sql/create_tables.sql)):
 
 | Table | Change pattern it exercises |
 |---|---|
@@ -153,7 +153,7 @@ The ports avoid the other two repos, so all three can run at the same time.
 ```
 .
 ├── compose.yaml                      # Postgres, Redpanda, Debezium Connect, Console
-├── sql/oltp_schema.sql               # source schema, triggers, publication, reference data
+├── sql/create_tables.sql             # source schema, triggers, publication, reference data
 ├── connect/                          # Debezium connector config (credentials substituted at registration)
 ├── scripts/register_connector.sh     # idempotent connector registration
 ├── loadgen/                          # M1: realistic workload generator

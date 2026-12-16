@@ -6,10 +6,10 @@ This is the start button. `python -m loadgen` runs this file.
 import argparse  # turns command-line options like --rate 50 into Python values
 import random  # dice rolls
 
-from loadgen.db import connect
-from loadgen.runner import run, summary
-from loadgen.seed import seed
-from loadgen.slot import wait_caught_up
+from loadgen.connection import connect
+from loadgen.debezium_lag import wait_caught_up
+from loadgen.loop import run, summary
+from loadgen.starting_data import add_starting_data
 
 # Debezium confirms every 5 s (OFFSET_FLUSH_INTERVAL_MS in compose.yaml), so 30 s is plenty when healthy.
 CATCH_UP_TIMEOUT_SECONDS = 30
@@ -49,7 +49,7 @@ def main() -> None:
     # Open the notebook; "with" closes it again automatically when the block ends.
     with connect() as conn:
         # Stock the shop (games, customers, seats). Returns how many rows it added per table.
-        inserted = seed(conn, rng)
+        inserted = add_starting_data(conn, rng)
         print(f"rate={args.rate}/s duration={args.duration or 'until Ctrl+C'} seed={args.seed}")
         print("seeded: " + ", ".join(f"{table}={n}" for table, n in inserted.items()))
 
