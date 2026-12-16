@@ -21,10 +21,10 @@ from pathlib import Path
 import pytest
 
 from loadgen import actions
-from loadgen.db import connect
-from loadgen.runner import run
-from loadgen.seed import seed
-from loadgen.slot import slot_lag, wait_caught_up
+from loadgen.connection import connect
+from loadgen.debezium_lag import slot_lag, wait_caught_up
+from loadgen.loop import run
+from loadgen.starting_data import add_starting_data
 
 pytestmark = pytest.mark.integration  # every test in this file needs Docker
 
@@ -99,7 +99,7 @@ def cdc():
 
         # Unpaid orders normally expire after 30 s, as long as the whole run: use 5 s here
         patch.setattr(actions, "PENDING_TIMEOUT_SECONDS", 5)
-        seed(conn, rng)
+        add_starting_data(conn, rng)
         stats = run(conn, rng, RATE, RUN_SECONDS)
         # Rare actions might not come up in 30 s, so do each one once more. No luck involved.
         # For timeout_pending that takes a spare unpaid order and a timeout of 0 (expired straight away).

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import psycopg
 
 from loadgen.actions import ACTIONS
-from loadgen.slot import SlotLag, describe, slot_lag
+from loadgen.debezium_lag import SlotLag, describe, slot_lag
 
 REPORT_EVERY_SECONDS = 5  # how often to print a progress line
 MAX_BEHIND_SECONDS = 1.0  # if we fall this far behind schedule, stop trying to catch up (see run())

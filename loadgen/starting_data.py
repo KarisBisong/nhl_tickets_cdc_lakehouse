@@ -12,7 +12,7 @@ from datetime import UTC, datetime, time, timedelta
 
 import psycopg
 
-from loadgen import fake
+from loadgen import fake_data
 
 # How much stock the shop starts with.
 GAMES = 40
@@ -57,7 +57,7 @@ def seed_customers(conn: psycopg.Connection, rng: random.Random) -> int:
 
     rows = []
     for _ in range(missing):
-        full_name, email = fake.person(rng)
+        full_name, email = fake_data.person(rng)
         # 7 out of 10 people have a favourite team; the rest get None (empty).
         favourite = rng.choice(teams) if rng.random() < 0.7 else None
         rows.append((email, full_name, favourite))
@@ -84,8 +84,8 @@ def seed_listings(conn: psycopg.Connection, rng: random.Random) -> int:
         )
     ]
 
-    # For each empty game, invent 15 seats. *fake.seat(rng) unpacks (section, row, count, price) into the row.
-    rows = [(game_id, *fake.seat(rng)) for game_id in empty_games for _ in range(LISTINGS_PER_GAME)]
+    # For each empty game, invent 15 seats. *fake_data.seat(rng) unpacks (section, row, count, price) into the row.
+    rows = [(game_id, *fake_data.seat(rng)) for game_id in empty_games for _ in range(LISTINGS_PER_GAME)]
 
     with conn.cursor() as cur:
         cur.executemany(
@@ -96,7 +96,7 @@ def seed_listings(conn: psycopg.Connection, rng: random.Random) -> int:
         return cur.rowcount
 
 
-def seed(conn: psycopg.Connection, rng: random.Random) -> dict[str, int]:
+def add_starting_data(conn: psycopg.Connection, rng: random.Random) -> dict[str, int]:
     """Run every seed step in one transaction, so a failure leaves nothing half-seeded.
 
     A transaction is "all or nothing": if listings fail, the games and customers are undone too.
