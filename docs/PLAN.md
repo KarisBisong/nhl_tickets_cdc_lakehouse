@@ -10,9 +10,9 @@ Six milestones. Each one ends with something that runs and a "done when" that ca
 - [x] Verified by hand: insert, update (with before value), delete and tombstone arrive on `tix.tickets.customers`
 - [x] `loadgen/`: Python workload generator with a configurable rate. Signs up customers, lists seats, changes prices, places, pays and refunds orders, times out pending orders (hard delete), upgrades loyalty tiers, and handles erasure requests (customer delete)
 - [x] Integration test: compose up, register, run the generator for 30 seconds, assert each table's topic has the events its workload produces (games and listings are never deleted, order_items never updated, teams only snapshotted), and that replaying each topic rebuilds the Postgres table exactly
-- [ ] CI runs the integration test
+- [x] CI runs the integration test
 
-**Done when:** `loadgen --rate 50` runs for 10 minutes and every change is on a topic, with replication slot lag reported.
+**Done when:** `loadgen --rate 50` runs for 10 minutes and every change is on a topic, with replication slot lag reported. *Met 2026-12-15: 30,000 changes in 600 s, 0 errors, topics match Postgres, peak slot lag 1.9 MB.*
 
 ## M2: Data contracts
 

@@ -10,7 +10,7 @@ It is the third project in a set. The first two are daily batch pipelines over t
 | [nhl_rag_pipeline](https://github.com/KarisBisong/nhl_rag_pipeline) | Retrieval data pipeline (RAG) | Files in the lake |
 | **nhl_tickets_cdc_lakehouse** (this repo) | Streaming CDC into a lakehouse | Operational database |
 
-> **Status:** Milestone 1 in progress. The CDC source and event stream run and are verified. Everything else below is the design and is marked as planned. See [docs/PLAN.md](docs/PLAN.md).
+> **Status:** Milestone 1 done. The CDC source, event stream and load generator run, and an integration test in CI checks that every change reaches its topic. Everything else below is the design and is marked as planned. See [docs/PLAN.md](docs/PLAN.md).
 
 ```mermaid
 flowchart LR
@@ -139,7 +139,7 @@ The ports avoid the other two repos, so all three can run at the same time.
 
 See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
-- [ ] **M1** CDC source and stream: Postgres → Debezium → Redpanda, load generator *(load generator and integration test done; 10-minute run next)*
+- [x] **M1** CDC source and stream: Postgres → Debezium → Redpanda, load generator, integration test in CI
 - [ ] **M2** Data contracts: Avro, Schema Registry compatibility, dead-letter topic
 - [ ] **M3** Lakehouse: Spark streaming into Iceberg bronze and silver, exactly-once, crash test
 - [ ] **M4** Modeling: dbt SCD2 customer dimension, facts, Trino
