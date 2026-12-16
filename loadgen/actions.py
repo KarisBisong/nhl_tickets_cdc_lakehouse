@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 import psycopg
 
-from loadgen import fake
+from loadgen import fake_data
 
 PENDING_TIMEOUT_SECONDS = 30  # pending orders older than this are hard-deleted (tombstones downstream)
 
@@ -60,15 +60,18 @@ def _pick(conn: psycopg.Connection, rng: random.Random, table: str, key: str, wh
 
 def sign_up(conn: psycopg.Connection, rng: random.Random) -> bool:
     """A new person makes an account.  CDC: c on customers."""
-    full_name, email = fake.person(rng)
+    full_name, email = fake_data.person(rng)
     teams = [r[0] for r in conn.execute("select team_abbrev from teams order by team_abbrev")]
     favourite = rng.choice(teams) if rng.random() < 0.7 else None  # 70% have a favourite team
     with conn.transaction():
-        conn.execute(
-            "insert into customers (email, full_name, favourite_team) values (%s, %s, %s)",
+        # "on conflict do nothing": if this email already exists, insert nothing instead of failing.
+        # That happens when you rerun with the same --seed: the dice roll the same "random" emails again.
+        inserted = conn.execute(
+            """insert into customers (email, full_name, favourite_team) values (%s, %s, %s)
+               on conflict (email) do nothing""",
             (email, full_name, favourite),
-        )
-    return True
+        ).rowcount
+    return inserted == 1  # False (skipped) if the email was taken
 
 
 def upgrade_tier(conn: psycopg.Connection, rng: random.Random) -> bool:
@@ -113,7 +116,7 @@ def erase_customer(conn: psycopg.Connection, rng: random.Random) -> bool:
             (customer_id,),
         )
         # Deleting the customer makes Postgres delete their orders and order_items too
-        # ("on delete cascade" in sql/oltp_schema.sql), like pulling a thread.
+        # ("on delete cascade" in sql/create_tables.sql), like pulling a thread.
         conn.execute("delete from customers where customer_id = %s", (customer_id,))
     return True
 
@@ -166,10 +169,10 @@ def list_seats(conn: psycopg.Connection, rng: random.Random) -> bool:
         game_id = _pick(conn, rng, "games", "game_id", "status = 'scheduled'")
         if game_id is None:
             return False
-        # *fake.seat(rng) fills in section, row, seat count and price
+        # *fake_data.seat(rng) fills in section, row, seat count and price
         conn.execute(
             "insert into listings (game_id, section, seat_row, seat_count, price_cents) values (%s, %s, %s, %s, %s)",
-            (game_id, *fake.seat(rng)),
+            (game_id, *fake_data.seat(rng)),
         )
     return True
 
@@ -319,17 +322,20 @@ def timeout_pending(conn: psycopg.Connection, rng: random.Random) -> bool:
 # Think of a bag of marbles: 40 marbles say "change_price", 1 says "erase_customer".
 # The loop (Step 4) pulls one marble per tick, so change_price happens about 40 times as often as erase_customer.
 # The numbers don't have to add up to 100; only how big they are compared with each other matters.
+# Two balances to keep when changing them, or long runs go lopsided:
+#   - list_seats must outpace place_order, or the shop sells out and there is nothing left to buy or reprice.
+#   - place_order must outpace pay_order, so some orders are never paid and timeout_pending has orders to delete.
 ACTIONS: dict[str, tuple[Action, float]] = {
     "change_price": (change_price, 40),
-    "place_order": (place_order, 15),
-    "pay_order": (pay_order, 12),
-    "list_seats": (list_seats, 8),
+    "place_order": (place_order, 10),
+    "pay_order": (pay_order, 7),
+    "list_seats": (list_seats, 15),
     "sign_up": (sign_up, 6),
     "upgrade_tier": (upgrade_tier, 5),
     "timeout_pending": (timeout_pending, 4),
     "refund_order": (refund_order, 3),
-    "withdraw_listing": (withdraw_listing, 3),
+    "withdraw_listing": (withdraw_listing, 2),
     "erase_customer": (erase_customer, 1),
-    "schedule_game": (schedule_game, 0.5),
-    "finish_game": (finish_game, 0.5),
+    "schedule_game": (schedule_game, 0.2),
+    "finish_game": (finish_game, 0.2),
 }

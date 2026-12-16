@@ -15,7 +15,7 @@ services:
       - "5434:5432"
     volumes:
       - tix_postgres_data:/var/lib/postgresql/data
-      - ./sql/oltp_schema.sql:/docker-entrypoint-initdb.d/01_oltp_schema.sql:ro
+      - ./sql/create_tables.sql:/docker-entrypoint-initdb.d/01_create_tables.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d tickets"]
       interval: 5s
@@ -60,6 +60,9 @@ services:
       CONFIG_STORAGE_REPLICATION_FACTOR: 1
       OFFSET_STORAGE_REPLICATION_FACTOR: 1
       STATUS_STORAGE_REPLICATION_FACTOR: 1
+      # How often Connect saves its position. Debezium confirms the LSN to Postgres at the same time, so
+      # this sets how far the replication slot trails (default 60 s: lag looks like a 60 s sawtooth).
+      OFFSET_FLUSH_INTERVAL_MS: 5000
     ports:
       - "8083:8083"     # Kafka Connect REST API
 

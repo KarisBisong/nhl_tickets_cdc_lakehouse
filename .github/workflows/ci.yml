@@ -20,8 +20,36 @@ jobs:
       - name: Connector config is valid JSON
         run: python -m json.tool connect/tickets-postgres-source.json > /dev/null
 
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -m "not integration"
+
+  # Starts the real stack on the runner, runs loadgen and checks every change reached its topic
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Throwaway local credentials
+        run: cp .env.example .env
+      - run: pytest -m integration
+      - name: Container logs (only if something failed)
+        if: failure()
+        run: docker compose logs --tail 200
+
   # Added as milestones land:
-  #   M1  pytest + integration test: compose up, register connector, assert CDC events arrive
   #   M2  schema compatibility check against the registry (breaking change fails the PR)
   #   M4  dbt build against a temporary Iceberg namespace
   #   M5  terraform fmt -check, validate, plan

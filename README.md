@@ -10,7 +10,7 @@ It is the third project in a set. The first two are daily batch pipelines over t
 | [nhl_rag_pipeline](https://github.com/KarisBisong/nhl_rag_pipeline) | Retrieval data pipeline (RAG) | Files in the lake |
 | **nhl_tickets_cdc_lakehouse** (this repo) | Streaming CDC into a lakehouse | Operational database |
 
-> **Status:** Milestone 1 in progress. The CDC source and event stream run and are verified. Everything else below is the design and is marked as planned. See [docs/PLAN.md](docs/PLAN.md).
+> **Status:** Milestone 1 done. The CDC source, event stream and load generator run, and an integration test in CI checks that every change reaches its topic. Everything else below is the design and is marked as planned. See [docs/PLAN.md](docs/PLAN.md).
 
 ```mermaid
 flowchart LR
@@ -23,6 +23,37 @@ flowchart LR
     GD --> TR["Trino<br/>queries"]
     RP -. "bad records" .-> DLQ[["Dead-letter topic"]]
 ```
+
+## How it works today, step by step
+
+This is what runs now (Milestone 1), following a single change: the price of a seat going from $120 to $122. The Spark, Iceberg, dbt and Trino stages in the diagram come in later milestones.
+
+| # | What happens | What is used | Where to look |
+|---|---|---|---|
+| 1 | Four containers start: the database, the event stream, the CDC connector and a web UI. On first start, Postgres creates the tables and the list of tables to capture (the *publication*). | Docker Compose, Postgres 17, Redpanda, Debezium on Kafka Connect, Redpanda Console | [compose.yaml](compose.yaml), [sql/create_tables.sql](sql/create_tables.sql) |
+| 2 | The connector is registered. Debezium connects to Postgres, creates a *replication slot* (its bookmark in the database's log) and copies the existing rows once as a snapshot. | Kafka Connect REST API | [scripts/register_connector.sh](scripts/register_connector.sh), [connect/](connect/) |
+| 3 | The load generator adds games, customers and listings if any are missing. Then it makes changes at a set rate, choosing from 12 weighted actions such as placing an order, changing a price or deleting a customer. | Python, psycopg | [loadgen/](loadgen/) |
+| 4 | One action changes a seat's price with an ordinary SQL `UPDATE`. Postgres commits it and records it in its *write-ahead log* (WAL), as it does for every change. | Postgres logical replication | `change_price` in [loadgen/actions.py](loadgen/actions.py) |
+| 5 | Debezium reads the change from the WAL, without querying the tables, and turns it into an event with the row before and after. | Debezium, `pgoutput` | [connect/tickets-postgres-source.json](connect/tickets-postgres-source.json) |
+| 6 | The event is written to that table's topic, `tix.tickets.listings`. Its key is the row's primary key, so changes to the same row stay in order. | Redpanda (Kafka API) | Redpanda Console, http://localhost:8080 |
+| 7 | Every 5 seconds, Kafka Connect saves its position and Debezium confirms it to Postgres, which can then discard the log it no longer needs. The load generator reports the unconfirmed amount as *slot lag*. | `pg_replication_slots` | [loadgen/debezium_lag.py](loadgen/debezium_lag.py) |
+
+The event from step 6, shortened:
+
+```json
+{
+  "op": "u",
+  "before": { "listing_id": 4159, "section": "203", "seat_row": "L", "price_cents": 12000, "status": "active" },
+  "after":  { "listing_id": 4159, "section": "203", "seat_row": "L", "price_cents": 12200, "status": "active" },
+  "source": { "schema": "tickets", "table": "listings", "lsn": 69815656 }
+}
+```
+
+`op` is the kind of change: `c` created, `u` updated, `d` deleted, or `r` read during the snapshot. `lsn` is the change's position in the WAL, which later stages will use to apply changes in the right order. A delete is followed by a *tombstone*, an empty message with the same key.
+
+**How it is checked.** The integration test starts the stack, runs the load generator for 30 seconds, then replays every topic from the beginning and compares the result with Postgres, column by column. GitHub Actions runs it on a clean machine for every pull request. GitHub only tests the code: the pipeline itself runs locally in Docker.
+
+**Measured so far.** In a 10-minute run at 50 changes/second, all 30,000 changes succeeded and the replayed topics matched Postgres (every row's key and one column per table). Slot lag was 300 kB or less in 114 of 119 readings, with a peak of 1.9 MB.
 
 ## What it will demonstrate
 
@@ -50,7 +81,7 @@ These are the bar the pipeline is built to meet. Measured results will replace t
 
 ## Source data model
 
-A ticket marketplace for NHL games (schema in [sql/oltp_schema.sql](sql/oltp_schema.sql)):
+A ticket marketplace for NHL games (schema in [sql/create_tables.sql](sql/create_tables.sql)):
 
 | Table | Change pattern it exercises |
 |---|---|
@@ -89,9 +120,22 @@ docker compose up -d --wait
 ./scripts/register_connector.sh
 ```
 
-**4. Watch changes arrive.** Open the Redpanda Console at http://localhost:8080, or:
+**4. Generate activity.** `loadgen` plays the marketplace's customers, sellers and league: sign-ups, price changes, orders, refunds and deletions. It reports replication slot lag as it runs.
+```
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m loadgen --rate 50 --duration 60
+```
+
+**5. Watch changes arrive.** Open the Redpanda Console at http://localhost:8080, or:
 ```
 docker exec tix_redpanda rpk topic consume tix.tickets.customers
+```
+
+**6. Run the tests.** The integration test uses the running stack and only adds data.
+```
+pytest -m "not integration"   # seconds, no Docker
+pytest -m integration         # about a minute
 ```
 
 | Service | Host port |
@@ -109,7 +153,7 @@ The ports avoid the other two repos, so all three can run at the same time.
 ```
 .
 ├── compose.yaml                      # Postgres, Redpanda, Debezium Connect, Console
-├── sql/oltp_schema.sql               # source schema, triggers, publication, reference data
+├── sql/create_tables.sql             # source schema, triggers, publication, reference data
 ├── connect/                          # Debezium connector config (credentials substituted at registration)
 ├── scripts/register_connector.sh     # idempotent connector registration
 ├── loadgen/                          # M1: realistic workload generator
@@ -126,7 +170,7 @@ The ports avoid the other two repos, so all three can run at the same time.
 
 See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
-- [ ] **M1** CDC source and stream: Postgres → Debezium → Redpanda, load generator *(infrastructure verified; load generator next)*
+- [x] **M1** CDC source and stream: Postgres → Debezium → Redpanda, load generator, integration test in CI
 - [ ] **M2** Data contracts: Avro, Schema Registry compatibility, dead-letter topic
 - [ ] **M3** Lakehouse: Spark streaming into Iceberg bronze and silver, exactly-once, crash test
 - [ ] **M4** Modeling: dbt SCD2 customer dimension, facts, Trino
