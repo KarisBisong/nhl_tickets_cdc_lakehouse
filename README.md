@@ -24,6 +24,37 @@ flowchart LR
     RP -. "bad records" .-> DLQ[["Dead-letter topic"]]
 ```
 
+## How it works today, step by step
+
+This is what runs now (Milestone 1), following a single change: the price of a seat going from $120 to $122. The Spark, Iceberg, dbt and Trino stages in the diagram come in later milestones.
+
+| # | What happens | What is used | Where to look |
+|---|---|---|---|
+| 1 | Four containers start: the database, the event stream, the CDC connector and a web UI. On first start, Postgres creates the tables and the list of tables to capture (the *publication*). | Docker Compose, Postgres 17, Redpanda, Debezium on Kafka Connect, Redpanda Console | [compose.yaml](compose.yaml), [sql/oltp_schema.sql](sql/oltp_schema.sql) |
+| 2 | The connector is registered. Debezium connects to Postgres, creates a *replication slot* (its bookmark in the database's log) and copies the existing rows once as a snapshot. | Kafka Connect REST API | [scripts/register_connector.sh](scripts/register_connector.sh), [connect/](connect/) |
+| 3 | The load generator adds games, customers and listings if any are missing. Then it makes changes at a set rate, choosing from 12 weighted actions such as placing an order, changing a price or deleting a customer. | Python, psycopg | [loadgen/](loadgen/) |
+| 4 | One action changes a seat's price with an ordinary SQL `UPDATE`. Postgres commits it and records it in its *write-ahead log* (WAL), as it does for every change. | Postgres logical replication | `change_price` in [loadgen/actions.py](loadgen/actions.py) |
+| 5 | Debezium reads the change from the WAL, without querying the tables, and turns it into an event with the row before and after. | Debezium, `pgoutput` | [connect/tickets-postgres-source.json](connect/tickets-postgres-source.json) |
+| 6 | The event is written to that table's topic, `tix.tickets.listings`. Its key is the row's primary key, so changes to the same row stay in order. | Redpanda (Kafka API) | Redpanda Console, http://localhost:8080 |
+| 7 | Every 5 seconds, Kafka Connect saves its position and Debezium confirms it to Postgres, which can then discard the log it no longer needs. The load generator reports the unconfirmed amount as *slot lag*. | `pg_replication_slots` | [loadgen/slot.py](loadgen/slot.py) |
+
+The event from step 6, shortened:
+
+```json
+{
+  "op": "u",
+  "before": { "listing_id": 4159, "section": "203", "seat_row": "L", "price_cents": 12000, "status": "active" },
+  "after":  { "listing_id": 4159, "section": "203", "seat_row": "L", "price_cents": 12200, "status": "active" },
+  "source": { "schema": "tickets", "table": "listings", "lsn": 69815656 }
+}
+```
+
+`op` is the kind of change: `c` created, `u` updated, `d` deleted, or `r` read during the snapshot. `lsn` is the change's position in the WAL, which later stages will use to apply changes in the right order. A delete is followed by a *tombstone*, an empty message with the same key.
+
+**How it is checked.** The integration test starts the stack, runs the load generator for 30 seconds, then replays every topic from the beginning and compares the result with Postgres, column by column. GitHub Actions runs it on a clean machine for every pull request. GitHub only tests the code: the pipeline itself runs locally in Docker.
+
+**Measured so far.** In a 10-minute run at 50 changes/second, all 30,000 changes succeeded and the replayed topics matched Postgres (every row's key and one column per table). Slot lag was 300 kB or less in 114 of 119 readings, with a peak of 1.9 MB.
+
 ## What it will demonstrate
 
 | Concept | How |
