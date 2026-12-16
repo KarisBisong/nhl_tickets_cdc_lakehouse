@@ -89,9 +89,22 @@ docker compose up -d --wait
 ./scripts/register_connector.sh
 ```
 
-**4. Watch changes arrive.** Open the Redpanda Console at http://localhost:8080, or:
+**4. Generate activity.** `loadgen` plays the marketplace's customers, sellers and league: sign-ups, price changes, orders, refunds and deletions. It reports replication slot lag as it runs.
+```
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m loadgen --rate 50 --duration 60
+```
+
+**5. Watch changes arrive.** Open the Redpanda Console at http://localhost:8080, or:
 ```
 docker exec tix_redpanda rpk topic consume tix.tickets.customers
+```
+
+**6. Run the tests.** The integration test uses the running stack and only adds data.
+```
+pytest -m "not integration"   # seconds, no Docker
+pytest -m integration         # about a minute
 ```
 
 | Service | Host port |
@@ -126,7 +139,7 @@ The ports avoid the other two repos, so all three can run at the same time.
 
 See [docs/PLAN.md](docs/PLAN.md) for the full plan.
 
-- [ ] **M1** CDC source and stream: Postgres → Debezium → Redpanda, load generator *(infrastructure verified; load generator next)*
+- [ ] **M1** CDC source and stream: Postgres → Debezium → Redpanda, load generator *(load generator and integration test done; 10-minute run next)*
 - [ ] **M2** Data contracts: Avro, Schema Registry compatibility, dead-letter topic
 - [ ] **M3** Lakehouse: Spark streaming into Iceberg bronze and silver, exactly-once, crash test
 - [ ] **M4** Modeling: dbt SCD2 customer dimension, facts, Trino
