@@ -63,9 +63,14 @@ def connect_api_is_up():
 
 
 def read_topic(table):
-    """Every message on the topic as (key, event). A tombstone's event is None."""
+    """Every message on the topic as (key, event). A tombstone's event is None.
+
+    Messages are Avro. --use-schema-registry makes rpk fetch each message's schema from the registry
+    and print the message as plain JSON.
+    """
     out = subprocess.run(
         ["docker", "exec", "tix_redpanda", "rpk", "topic", "consume", f"tix.tickets.{table}",
+         "--use-schema-registry=key,value",
          "-o", ":end", "-f", "%k\t%v\n"],  # from the start up to the current end, one message per line
         capture_output=True, text=True, check=True, timeout=120,
     ).stdout
@@ -74,8 +79,8 @@ def read_topic(table):
     for line in out.split("\n"):
         if line:
             key, value = line.split("\t", 1)
-            key = json.loads(key)["payload"]
-            messages.append((tuple(key[c] for c in key_columns), json.loads(value)["payload"] if value else None))
+            key = json.loads(key)
+            messages.append((tuple(key[c] for c in key_columns), json.loads(value) if value else None))
     return messages
 
 
@@ -119,6 +124,15 @@ def cdc():
 
     topics = {table: read_topic(table) for table in TABLES}
     return {"start_lsn": start_lsn, "stats": stats, "postgres": postgres, "topics": topics}
+
+
+def test_registry_enforces_the_contract_rule(cdc):
+    """Every topic's schemas must be checked with FULL_TRANSITIVE (set by scripts/register_connector.sh)."""
+    for table in TABLES:
+        for part in ("key", "value"):
+            url = f"http://localhost:18081/config/tix.tickets.{table}-{part}?defaultToGlobal=true"
+            with urllib.request.urlopen(url, timeout=5) as response:
+                assert json.load(response)["compatibilityLevel"] == "FULL_TRANSITIVE"
 
 
 def test_workload_ran_without_errors(cdc):

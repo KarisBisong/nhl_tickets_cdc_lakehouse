@@ -46,7 +46,9 @@ services:
       retries: 20
 
   connect:
-    image: quay.io/debezium/connect:3.7.1.Final
+    # Debezium plus the Avro converter: built from connect/Dockerfile
+    build: ./connect
+    image: tix-connect:3.7.1-avro
     container_name: tix_connect
     depends_on:
       postgres: { condition: service_healthy }

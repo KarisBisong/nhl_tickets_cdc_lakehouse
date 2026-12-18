@@ -129,7 +129,7 @@ python -m loadgen --rate 50 --duration 60
 
 **5. Watch changes arrive.** Open the Redpanda Console at http://localhost:8080, or:
 ```
-docker exec tix_redpanda rpk topic consume tix.tickets.customers
+docker exec tix_redpanda rpk topic consume tix.tickets.customers --use-schema-registry=key,value
 ```
 
 **6. Run the tests.** The integration test uses the running stack and only adds data.

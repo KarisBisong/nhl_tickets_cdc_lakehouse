@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Not a Java project. This file only lists the Avro converter so Maven can download it together with
+  the libraries it needs (like requirements.txt for pip). Used by connect/Dockerfile.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>local.tix</groupId>
+  <artifactId>avro-converter-libs</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+
+  <repositories>
+    <repository>
+      <id>confluent</id>
+      <url>https://packages.confluent.io/maven/</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <!-- 8.3.x is built against Kafka 4.3, the Kafka version inside the Debezium 3.7 image -->
+    <dependency>
+      <groupId>io.confluent</groupId>
+      <artifactId>kafka-connect-avro-converter</artifactId>
+      <version>8.3.3</version>
+    </dependency>
+  </dependencies>
+</project>

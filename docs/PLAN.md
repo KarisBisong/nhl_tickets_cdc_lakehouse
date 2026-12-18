@@ -16,10 +16,10 @@ Six milestones. Each one ends with something that runs and a "done when" that ca
 
 ## M2: Data contracts
 
-- [ ] Switch converters from JSON to Avro with the Schema Registry (custom Connect image with the Confluent Avro converter: a `Dockerfile` in `connect/`)
-- [ ] Compatibility rule `BACKWARD` per subject
-- [ ] Contract test in CI: proposed schema changes are checked against the registry; a breaking change fails the PR
-- [ ] Dead-letter topic for records that fail conversion, with an alert
+- [x] Switch converters from JSON to Avro with the Schema Registry (custom Connect image with the Confluent Avro converter: a `Dockerfile` in `connect/`)
+- [x] Compatibility rule `FULL_TRANSITIVE`, set as the registry default so it covers every subject, including future tables (`scripts/register_connector.sh`): every version of a topic's schema must be readable by consumers built for any other version. (`BACKWARD`, the earlier choice, allows removing a column, which is the change this milestone has to block.)
+- [ ] `contracts/`: the agreed Avro schema for each topic, committed to git
+- [ ] Contract test in CI: build the stack from the PR's SQL, fetch the schemas Debezium produces, and check them against `contracts/` with the registry's compatibility API. Add one rule of our own: no field may be removed or renamed, because `FULL` still allows removing an optional field
 - [ ] Demo in the README: add a nullable column to `listings`, show it flowing through without a restart
 
 **Done when:** a PR that drops a column fails CI with a readable error.
@@ -30,6 +30,7 @@ Six milestones. Each one ends with something that runs and a "done when" that ca
 - [ ] `streaming/bronze.py`: Spark Structured Streaming reads all `tix.tickets.*` topics and appends every change to Iceberg `bronze.<table>_changes` (op, before, after, LSN, source timestamp, Kafka offset)
 - [ ] `streaming/silver.py`: `foreachBatch` MERGE from bronze into `silver.<table>` (current state). Applies deletes, deduplicates within a batch by LSN, and never lets an older LSN overwrite a newer one
 - [ ] Checkpoints and Iceberg commits give exactly-once results
+- [ ] Dead-letter topic for records the streaming job cannot decode, with an alert. (Moved from M2: Kafka Connect only offers a dead-letter queue to connectors that read from topics, and Debezium writes to them.)
 - [ ] **Crash test:** kill the job mid-batch under load, restart, reconcile silver against Postgres: 0 differences
 - [ ] Maintenance job: compaction (`rewrite_data_files`), snapshot expiry, orphan-file cleanup
 
